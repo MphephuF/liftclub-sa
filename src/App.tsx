@@ -25,7 +25,7 @@ import { supabase } from './lib/supabase';
 import AuthModal from './AuthModal';
 import MapPicker from './MapPicker';
 import LegalModal, { type LegalPage } from './LegalModal';
-import AdminDashboard from './AdminDashboard';
+import { AdminDashboard } from './AdminDashboard';
 
 interface Trip {
   id: string;
