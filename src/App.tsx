@@ -18,12 +18,14 @@ import {
   Trash2,
   Navigation,
   CheckCircle2,
+  Flag,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import AuthModal from './AuthModal';
 import MapPicker from './MapPicker';
 import LegalModal, { type LegalPage } from './LegalModal';
+import AdminDashboard from './AdminDashboard';
 
 interface Trip {
   id: string;
@@ -57,10 +59,11 @@ interface Booking {
   created_at: string;
 }
 
-type Tab = 'explore' | 'bookings' | 'rides';
+type Tab = 'explore' | 'bookings' | 'rides' | 'admin';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('explore');
   const [legalPage, setLegalPage] = useState<LegalPage | null>(null);
@@ -76,6 +79,12 @@ export default function App() {
   const [mapPreviewTrip, setMapPreviewTrip] = useState<Trip | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Report modal state
+  const [reportTrip, setReportTrip] = useState<Trip | null>(null);
+  const [reportReason, setReportReason] = useState('Unsafe driving');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reporting, setReporting] = useState(false);
 
   // Post a ride form state
   const [newDriverName, setNewDriverName] = useState('');
@@ -109,6 +118,22 @@ export default function App() {
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  // Check if current user is admin
+  useEffect(() => {
+    if (!user) {
+      setIsAdmin(false);
+      return;
+    }
+    supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        setIsAdmin(data?.role === 'admin');
+      });
+  }, [user]);
 
   useEffect(() => {
     if (user?.user_metadata?.full_name && !newDriverName) {
@@ -255,6 +280,32 @@ export default function App() {
     fetchData();
   };
 
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !reportTrip) return;
+
+    setReporting(true);
+    const { error } = await supabase.from('reports').insert([
+      {
+        trip_id: reportTrip.id,
+        reporter_id: user.id,
+        reason: reportReason,
+        details: reportDetails.trim() || null,
+      },
+    ]);
+    setReporting(false);
+
+    if (error) {
+      notify('Could not submit report. Please try again.');
+      return;
+    }
+
+    setReportTrip(null);
+    setReportReason('Unsafe driving');
+    setReportDetails('');
+    notify('Report submitted to admin.');
+  };
+
   const handlePostRide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
@@ -379,6 +430,7 @@ export default function App() {
                 ['explore', 'Explore'],
                 ['bookings', `Bookings${myBookedTrips.length ? ` (${myBookedTrips.length})` : ''}`],
                 ['rides', `My Rides${myHostedTrips.length ? ` (${myHostedTrips.length})` : ''}`],
+                ...(isAdmin ? [['admin', 'Admin']] : []),
               ] as [Tab, string][]
             ).map(([key, label]) => (
               <button
@@ -426,12 +478,13 @@ export default function App() {
 
         {/* Mobile Segmented Control */}
         <div className="border-t border-black/5 px-4 py-2 sm:hidden">
-          <div className="grid grid-cols-3 gap-1 rounded-full bg-black/5 p-1">
+          <div className={`grid gap-1 rounded-full bg-black/5 p-1 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'}`}>
             {(
               [
                 ['explore', 'Explore'],
                 ['bookings', `Bookings (${myBookedTrips.length})`],
                 ['rides', `My Rides (${myHostedTrips.length})`],
+                ...(isAdmin ? [['admin', 'Admin']] : []),
               ] as [Tab, string][]
             ).map(([key, label]) => (
               <button
@@ -695,6 +748,14 @@ export default function App() {
                     >
                       Safety Share
                     </button>
+                    <button
+                      onClick={() => setReportTrip(trip)}
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-200 px-3.5 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50"
+                      title="Report an issue with this ride"
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      Report
+                    </button>
                     {trip.status !== 'completed' && (
                       <button
                         onClick={() => handleCancelBooking(trip)}
@@ -708,6 +769,8 @@ export default function App() {
               ))
             )}
           </section>
+        ) : activeTab === 'admin' && isAdmin ? (
+          <AdminDashboard onNotify={notify} />
         ) : (
           <section className="space-y-4">
             <h2 className="text-xl font-semibold tracking-tight">Rides You Posted</h2>
@@ -814,6 +877,61 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Report Ride Modal */}
+      {reportTrip && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold tracking-tight">Report Ride</h3>
+                <p className="text-xs text-[#6e6e73]">
+                  {reportTrip.origin} → {reportTrip.destination} · {reportTrip.driver_name}
+                </p>
+              </div>
+              <button
+                onClick={() => setReportTrip(null)}
+                className="rounded-full p-1.5 hover:bg-black/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitReport} className="space-y-3">
+              <label className="block text-xs text-[#6e6e73]">
+                Reason
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-black/10 bg-[#f5f5f7] px-3.5 py-2.5 text-sm text-[#1d1d1f] outline-none focus:border-emerald-600 focus:bg-white"
+                >
+                  <option value="Unsafe driving">Unsafe driving</option>
+                  <option value="No-show / Late">No-show / Late</option>
+                  <option value="Wrong car / plate">Wrong car / plate</option>
+                  <option value="Harassment / Misconduct">Harassment / Misconduct</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+              <label className="block text-xs text-[#6e6e73]">
+                Details (optional)
+                <textarea
+                  rows={3}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="Share any details to help our admin team review..."
+                  className="mt-1 w-full rounded-xl border border-black/10 bg-[#f5f5f7] px-3.5 py-2.5 text-sm text-[#1d1d1f] outline-none focus:border-emerald-600 focus:bg-white"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={reporting}
+                className="w-full rounded-full bg-[#1d1d1f] py-2.5 text-xs font-semibold text-white transition hover:bg-black disabled:opacity-60"
+              >
+                {reporting ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Pickup Map Preview Modal */}
       {mapPreviewTrip && (
