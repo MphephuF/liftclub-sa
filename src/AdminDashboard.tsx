@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, Trash2, CheckCircle2, Flag, Car, Loader2, RefreshCw } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
